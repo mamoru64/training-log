@@ -131,6 +131,15 @@ async function load(){
 }
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function isTime(ex){return /エアロバイク|足踏み/.test(ex)}
+function parseRest(memo){
+  if(!memo)return null;
+  let m=memo.match(/休憩\s*(\d+(?:\.\d+)?)\s*[～~\-]\s*(\d+(?:\.\d+)?)\s*(分|秒)/)
+       ||memo.match(/(\d+(?:\.\d+)?)\s*[～~\-]\s*(\d+(?:\.\d+)?)\s*(分|秒)\s*休憩/);
+  if(m)return Math.round(parseFloat(m[2])*(m[3]==='分'?60:1));
+  m=memo.match(/休憩\s*(\d+(?:\.\d+)?)\s*(分|秒)/)||memo.match(/(\d+(?:\.\d+)?)\s*(分|秒)\s*休憩/);
+  if(m)return Math.round(parseFloat(m[1])*(m[2]==='分'?60:1));
+  return null;
+}
 function render(){
   const day=rows.filter(x=>x.v[0]===curDate);
   $('dateLabel').textContent=curDate?curDate.replaceAll('-','/'):'—';
@@ -163,7 +172,8 @@ function setHtml(x,ex,memo){
   const time=isTime(ex);
   const rpeOpts=['','2','2.5','3','3.5','4','4.5','5','5.5','6','6.5','7','7.5','8','8.5','9','9.5','10']
     .map(o=>`<option value="${o}" ${String(rpe)===o?'selected':''}>${o?'RPE '+o:'RPE -'}</option>`).join('');
-  return `<div class="set" data-row="${x.row}">
+  const rest=parseRest(memo||v[17]);
+  return `<div class="set" data-row="${x.row}"${rest?` data-rest="${rest}"`:``}>
     <button class="check ${done?'on':''}" aria-label="完了">${done?'✓':''}</button>
     <div class="setno">${esc(v[5])}</div>
     <div class="step"><button data-step="-2.5" data-for="kg">−</button>
@@ -173,7 +183,7 @@ function setHtml(x,ex,memo){
       <input name="rep" inputmode="numeric" value="${esc(rep!==''?rep:planRep)}" placeholder="—">
       <button data-step="1" data-for="rep">＋</button><span class="unit">${time?'min':'reps'}</span></div>
     <div class="rpe"><select name="rpe">${rpeOpts}</select></div>
-    <div class="plan">予定 ${planKg?esc(planKg)+'kg × ':''}${planRep?esc(planRep)+(time?'min':'回'):''}${planRpe?' @RPE'+esc(planRpe):''}${v[12]?'　判定: '+esc(v[12]):''}</div>
+    <div class="plan">予定 ${planKg?esc(planKg)+'kg × ':''}${planRep?esc(planRep)+(time?'min':'回'):''}${planRpe?' @RPE'+esc(planRpe):''}${v[12]?'　判定: '+esc(v[12]):''}${rest?'　⏱休憩'+(rest>=120?Math.round(rest/6)/10+'分':rest+'秒'):''}</div>
   </div>`;
 }
 async function toggle(el){
@@ -190,15 +200,15 @@ async function toggle(el){
     const x=rows.find(r=>r.row==row);
     if(x){x.v[9]=vals[0]??'';x.v[10]=vals[1]??'';x.v[11]=vals[2]??''}
     status('保存しました');
-    if(!on)startTimer();
+    if(!on)startTimer(el.dataset.rest?+el.dataset.rest:undefined);
   }catch(e){status('保存失敗: '+e.message)}
   btn.disabled=false;
 }
 let timerId=null,timerEnd=0,timerTotal=90;
 function fmt(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
-function startTimer(sec){
+function startTimer(sec,save){
   timerTotal=sec||parseInt(localStorage.getItem('tl_rest')||'90');
-  localStorage.setItem('tl_rest',timerTotal);
+  if(save)localStorage.setItem('tl_rest',timerTotal);
   timerEnd=Date.now()+timerTotal*1000;
   $('timer').classList.add('show');$('timer').classList.remove('done');
   document.querySelectorAll('#timer [data-sec]').forEach(b=>b.classList.toggle('sel',+b.dataset.sec===timerTotal));
@@ -214,7 +224,7 @@ function tickTimer(){
     setTimeout(()=>$('timer').classList.remove('show'),4000);
   }
 }
-document.querySelectorAll('#timer [data-sec]').forEach(b=>b.onclick=()=>startTimer(+b.dataset.sec));
+document.querySelectorAll('#timer [data-sec]').forEach(b=>b.onclick=()=>startTimer(+b.dataset.sec,true));
 $('timerPlus').onclick=()=>{timerEnd+=30000;timerTotal+=30;$('timer').classList.remove('done');clearInterval(timerId);tickTimer();timerId=setInterval(tickTimer,200)};
 $('timerStop').onclick=()=>{clearInterval(timerId);$('timer').classList.remove('show')};
 initAuth();
