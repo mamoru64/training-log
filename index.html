@@ -52,6 +52,14 @@ dialog p{font-size:13px;color:#555;line-height:1.6}
 .card{box-shadow:0 2px 10px rgba(0,0,0,.05)}
 .card h2{font-size:19px}
 .prev{padding:0 16px 8px;color:var(--mut);font-size:12px}
+.card h2 .exname{cursor:pointer}
+.card h2 .exname:after{content:' 📈';font-size:14px}
+#chartDlg{width:min(94vw,560px)}
+#chartDlg .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+#chartDlg .tabs button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 14px;font-size:14px;cursor:pointer}
+#chartDlg .tabs button.sel{background:var(--green);color:#fff;border-color:var(--green)}
+#chart{width:100%;height:260px}
+#chartInfo{font-size:13px;color:var(--mut);min-height:18px}
 #progress{max-width:720px;margin:auto;padding:0 12px 8px;display:none}
 #progress.show{display:block}
 #progress .track{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
@@ -111,6 +119,17 @@ dialog{background:#1e2427;color:var(--ink)}dialog input{background:#14181a;color
 <input id="sheetId">
 <p><button class="btn" id="saveCfg">保存</button>
 <button class="btn" id="closeCfg" style="background:#888">閉じる</button></p>
+</dialog>
+<dialog id="chartDlg">
+<h3 id="chartTitle" style="margin:0"></h3>
+<div class="tabs" id="metricTabs">
+<button data-m="e1rm" class="sel">推定1RM</button><button data-m="vol">ボリューム</button><button data-m="max">MAX重量</button>
+<span style="flex:1"></span>
+<button data-g="week" class="sel">週</button><button data-g="month">月</button>
+</div>
+<canvas id="chart" width="1000" height="520"></canvas>
+<div id="chartInfo"></div>
+<p><button class="btn" id="closeChart" style="background:#888">閉じる</button></p>
 </dialog>
 <dialog id="bodyDlg">
 <h3 style="margin-top:0">📊 体重・コンディション</h3>
@@ -200,9 +219,10 @@ function render(){
   $('progress').classList.add('show');
   $('progFill').style.width=(day.length?doneN/day.length*100:0)+'%';
   $('progLbl').textContent=doneN+' / '+day.length+' セット完了'+(doneN===day.length&&day.length?' 🎉 おつかれさま！':'');
-  $('main').innerHTML=groups.map(g=>`<section class="card"><h2>${esc(g.ex)}<span>${esc(g.block)}</span></h2>
+  $('main').innerHTML=groups.map(g=>`<section class="card"><h2><span class="exname" data-ex="${esc(g.ex)}">${esc(g.ex)}</span><span>${esc(g.block)}</span></h2>
     ${prevHint(g.ex)}${g.memo?`<div class="memo">${esc(g.memo)}</div>`:''}
     ${g.items.map(x=>setHtml(x,g.ex,g.memo)).join('')}</section>`).join('');
+  document.querySelectorAll('.exname').forEach(el=>el.onclick=()=>openChart(el.dataset.ex));
   document.querySelectorAll('.set').forEach(el=>{
     el.querySelector('.check').onclick=()=>toggle(el);
     el.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{
@@ -329,6 +349,62 @@ function renderStats(){
   <div class="stat"><b>${e1?e1.toFixed(1)+'kg':'—'}</b><span>ベンチ推定1RM 最高</span></div>
   <div class="stat"><b>${dates.filter(d=>d<=todayStr()).length}日</b><span>記録のある日</span></div>`;
   $('stats').classList.add('show');
+}
+let chartEx='',chartMetric='e1rm',chartGran='week';
+function openChart(ex){chartEx=ex;$('chartTitle').textContent='📈 '+ex;$('chartDlg').showModal();drawChart()}
+$('closeChart').onclick=()=>$('chartDlg').close();
+document.querySelectorAll('#metricTabs [data-m]').forEach(b=>b.onclick=()=>{
+  chartMetric=b.dataset.m;
+  document.querySelectorAll('#metricTabs [data-m]').forEach(x=>x.classList.toggle('sel',x===b));drawChart()});
+document.querySelectorAll('#metricTabs [data-g]').forEach(b=>b.onclick=()=>{
+  chartGran=b.dataset.g;
+  document.querySelectorAll('#metricTabs [data-g]').forEach(x=>x.classList.toggle('sel',x===b));drawChart()});
+function bucketKey(date){
+  if(chartGran==='month')return date.slice(0,7);
+  const d=new Date(date+'T00:00:00');const day=(d.getDay()+6)%7;
+  d.setDate(d.getDate()-day);
+  return d.toISOString().slice(0,10);
+}
+function drawChart(){
+  const agg={};
+  for(const x of rows){
+    if(x.v[4]!==chartEx)continue;
+    const kg=parseFloat(x.v[9]),rep=parseFloat(x.v[10]);
+    if(!kg||!rep)continue;
+    const k=bucketKey(x.v[0]);
+    const a=agg[k]||(agg[k]={e1rm:0,vol:0,max:0});
+    a.e1rm=Math.max(a.e1rm,kg*(1+rep/30));
+    a.vol+=kg*rep;
+    a.max=Math.max(a.max,kg);
+  }
+  const keys=Object.keys(agg).sort();
+  const cv=$('chart'),ctx=cv.getContext('2d');
+  const W=cv.width,H=cv.height,padL=90,padR=30,padT=40,padB=70;
+  ctx.clearRect(0,0,W,H);
+  const dark=matchMedia('(prefers-color-scheme: dark)').matches;
+  ctx.fillStyle=dark?'#9aa5a8':'#777';ctx.strokeStyle=dark?'#323a3e':'#e3e3da';
+  ctx.font='24px sans-serif';
+  if(!keys.length){ctx.fillText('実績データがありません',padL,H/2);$('chartInfo').textContent='';return}
+  const vals=keys.map(k=>agg[k][chartMetric]);
+  let mn=Math.min(...vals),mx=Math.max(...vals);
+  if(mn===mx){mn*=0.9;mx*=1.1}
+  const span=mx-mn;mn-=span*0.1;mx+=span*0.15;
+  const X=i=>padL+(keys.length===1?(W-padL-padR)/2:i*(W-padL-padR)/(keys.length-1));
+  const Y=v=>padT+(mx-v)/(mx-mn)*(H-padT-padB);
+  for(let i=0;i<=4;i++){const v=mn+(mx-mn)*i/4,y=Y(v);
+    ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(W-padR,y);ctx.stroke();
+    ctx.textAlign='right';ctx.fillText(Math.round(v).toLocaleString(),padL-10,y+8);}
+  ctx.strokeStyle='#12a150';ctx.lineWidth=4;ctx.beginPath();
+  vals.forEach((v,i)=>i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v)));ctx.stroke();
+  ctx.fillStyle='#12a150';
+  vals.forEach((v,i)=>{ctx.beginPath();ctx.arc(X(i),Y(v),7,0,7);ctx.fill()});
+  ctx.fillStyle=dark?'#e8ecec':'#222';ctx.textAlign='center';
+  const step=Math.ceil(keys.length/6);
+  keys.forEach((k,i)=>{if(i%step===0||i===keys.length-1)
+    ctx.fillText(chartGran==='month'?k:k.slice(5),X(i),H-28)});
+  const unit=chartMetric==='vol'?'kg':'kg';
+  const first=vals[0],last=vals[vals.length-1],best=Math.max(...vals);
+  $('chartInfo').textContent=`最新 ${Math.round(last).toLocaleString()}${unit} ／ 最高 ${Math.round(best).toLocaleString()}${unit} ／ 開始時から ${last>=first?'+':''}${Math.round(last-first).toLocaleString()}${unit}（${chartGran==='month'?'月':'週'}単位・${keys.length}ポイント）`;
 }
 initAuth();
 const savedTok=localStorage.getItem('tl_token'),savedExp=+localStorage.getItem('tl_token_exp')||0;
