@@ -37,6 +37,15 @@ dialog label{display:block;margin:12px 0 4px;font-size:14px;color:#444}
 dialog input{width:100%;padding:10px;border:1px solid #bbb;border-radius:8px;font-size:14px}
 dialog p{font-size:13px;color:#555;line-height:1.6}
 .empty{text-align:center;color:var(--mut);padding:40px 0}
+#timer{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:696px;margin:auto;background:#123524;color:#fff;border-radius:16px;padding:12px 16px;display:none;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+#timer.show{display:block}
+#timer .row{display:flex;align-items:center;gap:8px}
+#timerTime{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;min-width:96px}
+#timer button{background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:999px;padding:8px 12px;font-size:14px;cursor:pointer}
+#timer button.sel{background:#fff;color:#123524;font-weight:700}
+#timerBar{height:6px;background:rgba(255,255,255,.25);border-radius:3px;margin-top:10px;overflow:hidden}
+#timerFill{height:100%;background:#7ee2a8;width:100%;transition:width .25s linear}
+#timer.done{background:#0b5d3b}
 @media(max-width:480px){.set{grid-template-columns:40px 18px 1fr 1fr 72px;gap:4px;padding:10px 8px}.step input{font-size:17px}}
 </style>
 </head>
@@ -53,6 +62,10 @@ dialog p{font-size:13px;color:#555;line-height:1.6}
 <button id="settings" class="sub">設定</button>
 <span id="status"></span>
 </div>
+<div id="timer"><div class="row"><div id="timerTime">1:30</div>
+<button data-sec="60">60秒</button><button data-sec="90">90秒</button><button data-sec="120">2分</button><button data-sec="180">3分</button>
+<button id="timerPlus">+30</button><button id="timerStop">停止</button></div>
+<div id="timerBar"><div id="timerFill"></div></div></div>
 <main id="main"><div class="empty">ログインすると、その日のメニューが表示されます。</div></main>
 
 <dialog id="dlg">
@@ -132,7 +145,7 @@ function render(){
   }
   $('main').innerHTML=groups.map(g=>`<section class="card"><h2>${esc(g.ex)}<span>${esc(g.block)}</span></h2>
     ${g.memo?`<div class="memo">${esc(g.memo)}</div>`:''}
-    ${g.items.map(x=>setHtml(x,g.ex)).join('')}</section>`).join('');
+    ${g.items.map(x=>setHtml(x,g.ex,g.memo)).join('')}</section>`).join('');
   document.querySelectorAll('.set').forEach(el=>{
     el.querySelector('.check').onclick=()=>toggle(el);
     el.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{
@@ -142,10 +155,11 @@ function render(){
     });
   });
 }
-function setHtml(x,ex){
-  const v=x.v,planKg=v[6]||'',planRep=v[7]||'',planRpe=v[8]||'';
+function setHtml(x,ex,memo){
+  const v=x.v,planKg=v[6]||'',planRpe=v[8]||'';let planRep=v[7]||'';
+  if(!planRep&&isTime(ex)){const m=(memo||'').match(/(\d+)\s*分/);if(m)planRep=m[1]}
   const kg=v[9]??'',rep=v[10]??'',rpe=v[11]??'';
-  const done=rep!==''||kg!=='';
+  const done=rep!==''||kg!==''||/完了|超過/.test(v[12]||'');
   const time=isTime(ex);
   const rpeOpts=['','2','2.5','3','3.5','4','4.5','5','5.5','6','6.5','7','7.5','8','8.5','9','9.5','10']
     .map(o=>`<option value="${o}" ${String(rpe)===o?'selected':''}>${o?'RPE '+o:'RPE -'}</option>`).join('');
@@ -176,9 +190,33 @@ async function toggle(el){
     const x=rows.find(r=>r.row==row);
     if(x){x.v[9]=vals[0]??'';x.v[10]=vals[1]??'';x.v[11]=vals[2]??''}
     status('保存しました');
+    if(!on)startTimer();
   }catch(e){status('保存失敗: '+e.message)}
   btn.disabled=false;
 }
+let timerId=null,timerEnd=0,timerTotal=90;
+function fmt(s){return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function startTimer(sec){
+  timerTotal=sec||parseInt(localStorage.getItem('tl_rest')||'90');
+  localStorage.setItem('tl_rest',timerTotal);
+  timerEnd=Date.now()+timerTotal*1000;
+  $('timer').classList.add('show');$('timer').classList.remove('done');
+  document.querySelectorAll('#timer [data-sec]').forEach(b=>b.classList.toggle('sel',+b.dataset.sec===timerTotal));
+  clearInterval(timerId);tickTimer();timerId=setInterval(tickTimer,200);
+}
+function tickTimer(){
+  const left=Math.max(0,Math.ceil((timerEnd-Date.now())/1000));
+  $('timerTime').textContent=fmt(left);
+  $('timerFill').style.width=(timerTotal?left/timerTotal*100:0)+'%';
+  if(left<=0){clearInterval(timerId);$('timer').classList.add('done');$('timerTime').textContent='GO!';
+    if(navigator.vibrate)navigator.vibrate([200,100,200]);
+    try{const ctx=new(window.AudioContext||window.webkitAudioContext)();[0,.25,.5].forEach(t=>{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=880;o.connect(g);g.connect(ctx.destination);g.gain.setValueAtTime(.2,ctx.currentTime+t);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+t+.2);o.start(ctx.currentTime+t);o.stop(ctx.currentTime+t+.22)})}catch(e){}
+    setTimeout(()=>$('timer').classList.remove('show'),4000);
+  }
+}
+document.querySelectorAll('#timer [data-sec]').forEach(b=>b.onclick=()=>startTimer(+b.dataset.sec));
+$('timerPlus').onclick=()=>{timerEnd+=30000;timerTotal+=30;$('timer').classList.remove('done');clearInterval(timerId);tickTimer();timerId=setInterval(tickTimer,200)};
+$('timerStop').onclick=()=>{clearInterval(timerId);$('timer').classList.remove('show')};
 initAuth();
 </script>
 </body>
