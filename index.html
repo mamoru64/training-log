@@ -49,6 +49,32 @@ dialog p{font-size:13px;color:#555;line-height:1.6}
 #timerFill{height:100%;background:#7ee2a8;width:100%;transition:width .25s linear}
 #timer.done{background:#0b5d3b}
 @media(max-width:480px){.set{grid-template-columns:40px 18px 1fr 1fr 72px;gap:4px;padding:10px 8px}.step input{font-size:17px}}
+.card{box-shadow:0 2px 10px rgba(0,0,0,.05)}
+.card h2{font-size:19px}
+.prev{padding:0 16px 8px;color:var(--mut);font-size:12px}
+#progress{max-width:720px;margin:auto;padding:0 12px 8px;display:none}
+#progress.show{display:block}
+#progress .track{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+#progress .fill{height:100%;background:linear-gradient(90deg,#12a150,#39c5bb);width:0;transition:width .4s}
+#progress .lbl{font-size:12px;color:var(--mut);margin-top:4px;text-align:right}
+#loginWrap{text-align:center;padding:56px 16px}
+#loginWrap .logo{font-size:56px}
+#loginWrap h1{font-size:26px;margin:8px 0 4px}
+#loginWrap p{color:var(--mut);font-size:14px;margin:0 0 28px}
+#login{display:inline-flex;align-items:center;gap:12px;background:#fff;color:#1f1f1f;border:1px solid #dadce0;border-radius:999px;padding:12px 24px;font-size:16px;font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.15);cursor:pointer}
+#login:active{background:#f1f3f4}
+#stats{display:none;gap:8px;max-width:720px;margin:auto;padding:0 12px 4px}
+#stats.show{display:flex}
+.stat{flex:1;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}
+.stat b{display:block;font-size:19px}
+.stat span{font-size:11px;color:var(--mut)}
+.iconbtn{font-size:17px!important;padding:9px 13px!important}
+@media(prefers-color-scheme:dark){
+:root{--bg:#14181a;--card:#1e2427;--ink:#e8ecec;--mut:#9aa5a8;--line:#323a3e}
+.memo{color:#b9c2c5}.check{background:#1e2427}.step input,.rpe select{color:var(--ink)}
+#bar button.sub{background:#1e2427;color:var(--ink);border-color:#3a4348}
+dialog{background:#1e2427;color:var(--ink)}dialog input{background:#14181a;color:var(--ink)}
+}
 </style>
 </head>
 <body>
@@ -57,14 +83,19 @@ dialog p{font-size:13px;color:#555;line-height:1.6}
 <div class="date"><b id="dateLabel">—</b><div id="sessLabel"></div></div>
 <button id="next" aria-label="次の日">›</button>
 </div></header>
+<div id="loginWrap"><div class="logo">🏋️</div><h1>筋トレ予実</h1>
+<p>スプレッドシートと連携して、その日のメニューを記録しよう</p>
+<button id="login"><svg width="20" height="20" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>Googleでログイン</button></div>
 <div id="bar">
-<button id="login">Googleでログイン</button>
-<button id="reload" class="sub" hidden>再読み込み</button>
-<button id="today" class="sub" hidden>今日</button>
-<button id="settings" class="sub">設定</button>
-<button id="notify" class="sub">通知を許可</button>
+<button id="reload" class="sub iconbtn" hidden title="再読み込み">↻</button>
+<button id="today" class="sub iconbtn" hidden title="今日">📅</button>
+<button id="body" class="sub iconbtn" hidden title="体重・コンディション">📊</button>
+<button id="notify" class="sub iconbtn" title="通知を許可">🔔</button>
+<button id="settings" class="sub iconbtn" title="設定">⚙️</button>
 <span id="status"></span>
 </div>
+<div id="stats"></div>
+<div id="progress"><div class="track"><div class="fill" id="progFill"></div></div><div class="lbl" id="progLbl"></div></div>
 <div id="timer"><div class="row"><div id="timerTime">1:30</div>
 <button data-sec="60">60秒</button><button data-sec="90">90秒</button><button data-sec="120">2分</button><button data-sec="180">3分</button>
 <button id="timerPlus">+30</button><button id="timerStop">停止</button></div>
@@ -80,6 +111,14 @@ dialog p{font-size:13px;color:#555;line-height:1.6}
 <input id="sheetId">
 <p><button class="btn" id="saveCfg">保存</button>
 <button class="btn" id="closeCfg" style="background:#888">閉じる</button></p>
+</dialog>
+<dialog id="bodyDlg">
+<h3 style="margin-top:0">📊 体重・コンディション</h3>
+<label>体重 kg</label><input id="bw" inputmode="decimal" placeholder="例: 78.5">
+<label>睡眠 h</label><input id="bsleep" inputmode="decimal" placeholder="例: 7">
+<label>疲労 0–10</label><input id="bfatigue" inputmode="numeric" placeholder="例: 3">
+<p><button class="btn" id="saveBody">シートに記録</button>
+<button class="btn" id="closeBody" style="background:#888">閉じる</button></p>
 </dialog>
 
 <script>
@@ -101,14 +140,16 @@ function initAuth(){
     callback:async r=>{
       if(r.error){status('ログイン失敗: '+r.error);return}
       token=r.access_token;
-      $('login').hidden=true;$('reload').hidden=false;$('today').hidden=false;
+      localStorage.setItem('tl_token',token);
+      localStorage.setItem('tl_token_exp',Date.now()+((r.expires_in||3600)-60)*1000);
+      $('loginWrap').style.display='none';$('reload').hidden=false;$('today').hidden=false;$('body').hidden=false;
       await load();
     }});
 }
 $('login').onclick=()=>{initAuth();if(tokenClient)tokenClient.requestAccessToken({prompt:token?'':'consent'})};
 $('settings').onclick=()=>{const c=cfg();$('clientId').value=c.clientId;$('sheetId').value=c.sheetId;$('dlg').showModal()};
 $('closeCfg').onclick=()=>$('dlg').close();
-$('saveCfg').onclick=()=>{localStorage.setItem('tl_clientId',$('clientId').value.trim());localStorage.setItem('tl_sheetId',$('sheetId').value.trim()||DEFAULT_SHEET);$('dlg').close();token=null;tokenClient=null;$('login').hidden=false;status('設定を保存しました。ログインしてください')};
+$('saveCfg').onclick=()=>{localStorage.setItem('tl_clientId',$('clientId').value.trim());localStorage.setItem('tl_sheetId',$('sheetId').value.trim()||DEFAULT_SHEET);$('dlg').close();token=null;tokenClient=null;localStorage.removeItem('tl_token');$('loginWrap').style.display='';status('設定を保存しました。ログインしてください')};
 $('reload').onclick=load;
 $('today').onclick=()=>{curDate=nearest(todayStr());render()};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
@@ -118,7 +159,7 @@ function nearest(t){return dates.find(d=>d>=t)||dates[dates.length-1]}
 async function api(path,opts={}){
   const r=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+cfg().sheetId+path,
     {...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});
-  if(r.status===401){token=null;$('login').hidden=false;status('セッション切れ。再ログインしてください');throw new Error('401')}
+  if(r.status===401){token=null;localStorage.removeItem('tl_token');if(tokenClient&&!opts._retried){status('再認証中…');tokenClient.requestAccessToken({prompt:''})}else{$('loginWrap').style.display='';status('セッション切れ。再ログインしてください')}throw new Error('401')}
   if(!r.ok)throw new Error(r.status+' '+(await r.text()).slice(0,200));
   return r.json();
 }
@@ -129,7 +170,7 @@ async function load(){
     rows=(d.values||[]).map((v,i)=>({row:i+5,v})).filter(x=>x.v[0]&&/^\d{4}-\d{2}-\d{2}$/.test(x.v[0]));
     dates=[...new Set(rows.map(x=>x.v[0]))].sort();
     if(!curDate||!dates.includes(curDate))curDate=nearest(todayStr());
-    status('');render();
+    status('');render();renderStats();
   }catch(e){status('読み込み失敗: '+e.message)}
 }
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -155,8 +196,12 @@ function render(){
     const g=groups[groups.length-1];g.items.push(x);
     if(!g.memo&&x.v[17])g.memo=x.v[17];
   }
+  const doneN=day.filter(x=>x.v[10]||x.v[9]||/完了|超過/.test(x.v[12]||'')).length;
+  $('progress').classList.add('show');
+  $('progFill').style.width=(day.length?doneN/day.length*100:0)+'%';
+  $('progLbl').textContent=doneN+' / '+day.length+' セット完了'+(doneN===day.length&&day.length?' 🎉 おつかれさま！':'');
   $('main').innerHTML=groups.map(g=>`<section class="card"><h2>${esc(g.ex)}<span>${esc(g.block)}</span></h2>
-    ${g.memo?`<div class="memo">${esc(g.memo)}</div>`:''}
+    ${prevHint(g.ex)}${g.memo?`<div class="memo">${esc(g.memo)}</div>`:''}
     ${g.items.map(x=>setHtml(x,g.ex,g.memo)).join('')}</section>`).join('');
   document.querySelectorAll('.set').forEach(el=>{
     el.querySelector('.check').onclick=()=>toggle(el);
@@ -166,6 +211,13 @@ function render(){
       inp.value=Math.max(0,Math.round((cur+parseFloat(b.dataset.step))*10)/10);
     });
   });
+}
+function prevHint(ex){
+  const past=rows.filter(x=>x.v[4]===ex&&x.v[0]<curDate&&(x.v[9]||x.v[10]));
+  if(!past.length)return '';
+  const lastDate=past[past.length-1].v[0];
+  const sets=past.filter(x=>x.v[0]===lastDate).map(x=>(x.v[9]?x.v[9]+'kg×':'')+(x.v[10]||'')).filter(Boolean);
+  return sets.length?`<div class="prev">前回 ${lastDate.slice(5).replace('-','/')}: ${esc(sets.join(' / '))}</div>`:'';
 }
 function setHtml(x,ex,memo){
   const v=x.v,planKg=v[6]||'',planRpe=v[8]||'';let planRep=v[7]||'';
@@ -260,7 +312,28 @@ function tickTimer(){
 document.querySelectorAll('#timer [data-sec]').forEach(b=>b.onclick=()=>startTimer(+b.dataset.sec,true));
 $('timerPlus').onclick=()=>{timerEnd+=30000;scheduleNotify(timerEnd);timerTotal+=30;$('timer').classList.remove('done');clearInterval(timerId);tickTimer();timerId=setInterval(tickTimer,200)};
 $('timerStop').onclick=()=>{clearInterval(timerId);cancelNotify();$('timer').classList.remove('show')};
+$('body').onclick=()=>$('bodyDlg').showModal();
+$('closeBody').onclick=()=>$('bodyDlg').close();
+$('saveBody').onclick=async()=>{
+  const vals=[todayStr(),$('bw').value||null,null,$('bsleep').value||null,$('bfatigue').value||null];
+  try{await api('/values/'+encodeURIComponent('Body_Status!A:H')+':append?valueInputOption=USER_ENTERED',
+    {method:'POST',body:JSON.stringify({values:[vals]})});
+    $('bodyDlg').close();status('コンディションを記録しました');renderStats();
+  }catch(e){status('記録失敗: '+e.message)}
+};
+function renderStats(){
+  const weekAgo=new Date(Date.now()-6*864e5).toISOString().slice(0,10);
+  const sess=new Set(rows.filter(x=>x.v[0]>=weekAgo&&x.v[0]<=todayStr()&&(x.v[10]||x.v[9])).map(x=>x.v[0])).size;
+  const e1=Math.max(0,...rows.map(x=>parseFloat(x.v[15])||0));
+  $('stats').innerHTML=`<div class="stat"><b>${sess}回</b><span>直近7日のトレーニング</span></div>
+  <div class="stat"><b>${e1?e1.toFixed(1)+'kg':'—'}</b><span>ベンチ推定1RM 最高</span></div>
+  <div class="stat"><b>${dates.filter(d=>d<=todayStr()).length}日</b><span>記録のある日</span></div>`;
+  $('stats').classList.add('show');
+}
 initAuth();
+const savedTok=localStorage.getItem('tl_token'),savedExp=+localStorage.getItem('tl_token_exp')||0;
+if(savedTok&&savedExp>Date.now()){token=savedTok;$('loginWrap').style.display='none';
+  $('reload').hidden=false;$('today').hidden=false;$('body').hidden=false;load();}
 </script>
 </body>
 </html>
