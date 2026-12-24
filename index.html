@@ -67,11 +67,12 @@ dialog p{font-size:13px;color:#555;line-height:1.6}
 </dialog>
 
 <script>
+const DEFAULT_CLIENT='1004232745768-qm5r1t0f8p7g7rsgt7t0h9n9n6m8s1c9.apps.googleusercontent.com';
 const DEFAULT_SHEET='1_4uhAUIf43tg_1MrKKLa-YlYC0ROl0rBx-qDGiaTkOE';
 const SCOPE='https://www.googleapis.com/auth/spreadsheets';
 let token=null,tokenClient=null,rows=[],dates=[],curDate=null;
 const $=id=>document.getElementById(id);
-const cfg=()=>({clientId:localStorage.getItem('tl_clientId')||'',sheetId:localStorage.getItem('tl_sheetId')||DEFAULT_SHEET});
+const cfg=()=>({clientId:localStorage.getItem('tl_clientId')||DEFAULT_CLIENT,sheetId:localStorage.getItem('tl_sheetId')||DEFAULT_SHEET});
 const status=t=>$('status').textContent=t;
 const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 
