@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>筋トレ予実</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+:root{--green:#0b5d3b;--bg:#f4f4ef;--card:#fff;--ink:#222;--mut:#777;--line:#e3e3da}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+header{position:sticky;top:0;background:var(--bg);z-index:5;padding:10px 12px 6px;border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;justify-content:space-between;max-width:720px;margin:auto}
+.nav button{border:0;background:none;font-size:28px;padding:6px 14px;cursor:pointer}
+.date{text-align:center}.date b{font-size:22px}.date div{color:var(--mut);font-size:14px;margin-top:2px}
+main{max-width:720px;margin:auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:14px;overflow:hidden}
+.card h2{margin:0;padding:14px 16px;font-size:20px;display:flex;justify-content:space-between;align-items:baseline}
+.card h2 span{color:var(--mut);font-size:13px;font-weight:400}
+.memo{padding:0 16px 10px;color:#555;font-size:13px;line-height:1.5}
+.set{display:grid;grid-template-columns:44px 22px 1fr 1fr 84px;gap:6px;align-items:center;padding:10px 12px;border-top:1px solid var(--line)}
+.check{width:40px;height:40px;border-radius:10px;border:2px solid #bbb;background:#fff;font-size:22px;color:#fff;cursor:pointer;padding:0}
+.check.on{background:var(--green);border-color:var(--green)}
+.setno{font-size:17px;text-align:center}
+.step{display:flex;align-items:center;gap:2px;min-width:0}
+.step button{border:0;background:none;font-size:20px;padding:6px 4px;cursor:pointer;color:#444}
+.step input{width:100%;min-width:0;border:0;border-bottom:2px solid #999;background:none;text-align:center;font-size:19px;padding:4px 0}
+.unit{color:var(--mut);font-size:12px;white-space:nowrap}
+.rpe{display:flex;align-items:center;gap:2px}
+.rpe select{width:100%;border:0;border-bottom:2px solid #999;background:none;font-size:16px;padding:5px 0;text-align:center}
+.plan{grid-column:3/6;color:var(--mut);font-size:12px}
+#bar{max-width:720px;margin:auto;padding:8px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#bar button,.btn{background:var(--green);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:15px;cursor:pointer}
+#bar button.sub{background:#fff;color:var(--ink);border:1px solid #bbb}
+#status{color:var(--mut);font-size:13px}
+dialog{border:1px solid var(--line);border-radius:16px;padding:20px;max-width:min(92vw,520px)}
+dialog label{display:block;margin:12px 0 4px;font-size:14px;color:#444}
+dialog input{width:100%;padding:10px;border:1px solid #bbb;border-radius:8px;font-size:14px}
+dialog p{font-size:13px;color:#555;line-height:1.6}
+.empty{text-align:center;color:var(--mut);padding:40px 0}
+@media(max-width:480px){.set{grid-template-columns:40px 18px 1fr 1fr 72px;gap:4px;padding:10px 8px}.step input{font-size:17px}}
+</style>
+</head>
+<body>
+<header><div class="nav">
+<button id="prev" aria-label="前の日">‹</button>
+<div class="date"><b id="dateLabel">—</b><div id="sessLabel"></div></div>
+<button id="next" aria-label="次の日">›</button>
+</div></header>
+<div id="bar">
+<button id="login">Googleでログイン</button>
+<button id="reload" class="sub" hidden>再読み込み</button>
+<button id="today" class="sub" hidden>今日</button>
+<button id="settings" class="sub">設定</button>
+<span id="status"></span>
+</div>
+<main id="main"><div class="empty">ログインすると、その日のメニューが表示されます。</div></main>
+
+<dialog id="dlg">
+<h3 style="margin-top:0">設定</h3>
+<p>Google CloudでOAuthクライアントID（ウェブアプリケーション）を作成し、承認済みJavaScript生成元にこのページのオリジン（例: https://mamoru64.github.io）を登録してください。Sheets APIの有効化も必要です。</p>
+<label>OAuthクライアントID</label>
+<input id="clientId" placeholder="xxxx.apps.googleusercontent.com">
+<label>スプレッドシートID</label>
+<input id="sheetId">
+<p><button class="btn" id="saveCfg">保存</button>
+<button class="btn" id="closeCfg" style="background:#888">閉じる</button></p>
+</dialog>
+
+<script>
+const DEFAULT_SHEET='1_4uhAUIf43tg_1MrKKLa-YlYC0ROl0rBx-qDGiaTkOE';
+const SCOPE='https://www.googleapis.com/auth/spreadsheets';
+let token=null,tokenClient=null,rows=[],dates=[],curDate=null;
+const $=id=>document.getElementById(id);
+const cfg=()=>({clientId:localStorage.getItem('tl_clientId')||'',sheetId:localStorage.getItem('tl_sheetId')||DEFAULT_SHEET});
+const status=t=>$('status').textContent=t;
+const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+
+function initAuth(){
+  const {clientId}=cfg();
+  if(!clientId){status('設定からOAuthクライアントIDを入れてください');return}
+  if(!window.google?.accounts?.oauth2){setTimeout(initAuth,300);return}
+  tokenClient=google.accounts.oauth2.initTokenClient({
+    client_id:clientId,scope:SCOPE,
+    callback:async r=>{
+      if(r.error){status('ログイン失敗: '+r.error);return}
+      token=r.access_token;
+      $('login').hidden=true;$('reload').hidden=false;$('today').hidden=false;
+      await load();
+    }});
+}
+$('login').onclick=()=>{initAuth();if(tokenClient)tokenClient.requestAccessToken({prompt:token?'':'consent'})};
+$('settings').onclick=()=>{const c=cfg();$('clientId').value=c.clientId;$('sheetId').value=c.sheetId;$('dlg').showModal()};
+$('closeCfg').onclick=()=>$('dlg').close();
+$('saveCfg').onclick=()=>{localStorage.setItem('tl_clientId',$('clientId').value.trim());localStorage.setItem('tl_sheetId',$('sheetId').value.trim()||DEFAULT_SHEET);$('dlg').close();token=null;tokenClient=null;$('login').hidden=false;status('設定を保存しました。ログインしてください')};
+$('reload').onclick=load;
+$('today').onclick=()=>{curDate=nearest(todayStr());render()};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+function step(d){const i=dates.indexOf(curDate);const j=Math.min(dates.length-1,Math.max(0,i+d));curDate=dates[j];render()}
+function nearest(t){return dates.find(d=>d>=t)||dates[dates.length-1]}
+
+async function api(path,opts={}){
+  const r=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+cfg().sheetId+path,
+    {...opts,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});
+  if(r.status===401){token=null;$('login').hidden=false;status('セッション切れ。再ログインしてください');throw new Error('401')}
+  if(!r.ok)throw new Error(r.status+' '+(await r.text()).slice(0,200));
+  return r.json();
+}
+async function load(){
+  status('読み込み中…');
+  try{
+    const d=await api('/values/'+encodeURIComponent('Training!A5:R2000'));
+    rows=(d.values||[]).map((v,i)=>({row:i+5,v})).filter(x=>x.v[0]&&/^\d{4}-\d{2}-\d{2}$/.test(x.v[0]));
+    dates=[...new Set(rows.map(x=>x.v[0]))].sort();
+    if(!curDate||!dates.includes(curDate))curDate=nearest(todayStr());
+    status('');render();
+  }catch(e){status('読み込み失敗: '+e.message)}
+}
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function isTime(ex){return /エアロバイク|足踏み/.test(ex)}
+function render(){
+  const day=rows.filter(x=>x.v[0]===curDate);
+  $('dateLabel').textContent=curDate?curDate.replaceAll('-','/'):'—';
+  $('sessLabel').textContent=day[0]?.v[2]||'';
+  if(!day.length){$('main').innerHTML='<div class="empty">この日のメニューはありません。</div>';return}
+  const groups=[];
+  for(const x of day){
+    const key=x.v[4]+'|'+x.v[3];
+    if(!groups.length||groups[groups.length-1].key!==key)groups.push({key,ex:x.v[4],block:x.v[3],items:[],memo:''});
+    const g=groups[groups.length-1];g.items.push(x);
+    if(!g.memo&&x.v[17])g.memo=x.v[17];
+  }
+  $('main').innerHTML=groups.map(g=>`<section class="card"><h2>${esc(g.ex)}<span>${esc(g.block)}</span></h2>
+    ${g.memo?`<div class="memo">${esc(g.memo)}</div>`:''}
+    ${g.items.map(x=>setHtml(x,g.ex)).join('')}</section>`).join('');
+  document.querySelectorAll('.set').forEach(el=>{
+    el.querySelector('.check').onclick=()=>toggle(el);
+    el.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{
+      const inp=el.querySelector('[name='+b.dataset.for+']');
+      const cur=parseFloat(inp.value)||0;
+      inp.value=Math.max(0,Math.round((cur+parseFloat(b.dataset.step))*10)/10);
+    });
+  });
+}
+function setHtml(x,ex){
+  const v=x.v,planKg=v[6]||'',planRep=v[7]||'',planRpe=v[8]||'';
+  const kg=v[9]??'',rep=v[10]??'',rpe=v[11]??'';
+  const done=rep!==''||kg!=='';
+  const time=isTime(ex);
+  const rpeOpts=['','2','2.5','3','3.5','4','4.5','5','5.5','6','6.5','7','7.5','8','8.5','9','9.5','10']
+    .map(o=>`<option value="${o}" ${String(rpe)===o?'selected':''}>${o?'RPE '+o:'RPE -'}</option>`).join('');
+  return `<div class="set" data-row="${x.row}">
+    <button class="check ${done?'on':''}" aria-label="完了">${done?'✓':''}</button>
+    <div class="setno">${esc(v[5])}</div>
+    <div class="step"><button data-step="-2.5" data-for="kg">−</button>
+      <input name="kg" inputmode="decimal" value="${esc(kg!==''?kg:planKg)}" placeholder="—">
+      <button data-step="2.5" data-for="kg">＋</button><span class="unit">kg</span></div>
+    <div class="step"><button data-step="-1" data-for="rep">−</button>
+      <input name="rep" inputmode="numeric" value="${esc(rep!==''?rep:planRep)}" placeholder="—">
+      <button data-step="1" data-for="rep">＋</button><span class="unit">${time?'min':'reps'}</span></div>
+    <div class="rpe"><select name="rpe">${rpeOpts}</select></div>
+    <div class="plan">予定 ${planKg?esc(planKg)+'kg × ':''}${planRep?esc(planRep)+(time?'min':'回'):''}${planRpe?' @RPE'+esc(planRpe):''}${v[12]?'　判定: '+esc(v[12]):''}</div>
+  </div>`;
+}
+async function toggle(el){
+  const row=el.dataset.row,btn=el.querySelector('.check'),on=btn.classList.contains('on');
+  const kg=el.querySelector('[name=kg]').value.trim();
+  const rep=el.querySelector('[name=rep]').value.trim();
+  const rpe=el.querySelector('[name=rpe]').value;
+  const vals=on?['','','']:[kg===''?null:Number(kg),rep===''?null:Number(rep),rpe===''?null:Number(rpe)];
+  btn.disabled=true;status('保存中…');
+  try{
+    await api('/values/'+encodeURIComponent(`Training!J${row}:L${row}`)+'?valueInputOption=USER_ENTERED',
+      {method:'PUT',body:JSON.stringify({values:[vals]})});
+    btn.classList.toggle('on',!on);btn.textContent=!on?'✓':'';
+    const x=rows.find(r=>r.row==row);
+    if(x){x.v[9]=vals[0]??'';x.v[10]=vals[1]??'';x.v[11]=vals[2]??''}
+    status('保存しました');
+  }catch(e){status('保存失敗: '+e.message)}
+  btn.disabled=false;
+}
+initAuth();
+</script>
+</body>
+</html>
