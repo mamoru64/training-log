@@ -67,6 +67,12 @@ dialog p{font-size:13px;color:#555;line-height:1.6}
 #noteText{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:15px;font-family:inherit;background:transparent;color:var(--ink);resize:vertical;min-height:64px}
 #noteCard .row{display:flex;gap:8px;align-items:center;margin-top:8px}
 #noteSaved{font-size:12px;color:var(--mut)}
+.exnote{padding:8px 16px 12px;border-top:1px dashed var(--line)}
+.exnote textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px;font-size:14px;font-family:inherit;background:transparent;color:var(--ink);resize:vertical;min-height:44px}
+.exnote .row{display:flex;gap:8px;align-items:center;margin-top:6px}
+.exnote button{background:var(--green);color:#fff;border:0;border-radius:8px;padding:7px 14px;font-size:13px;cursor:pointer}
+.exnote .saved{font-size:12px;color:var(--mut)}
+.notebtn{background:none;border:0;font-size:16px;cursor:pointer;padding:2px 4px}
 #progress{max-width:720px;margin:auto;padding:0 12px 8px;display:none}
 #progress.show{display:block}
 #progress .track{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
@@ -200,8 +206,8 @@ async function load(){
     rows=(d.values||[]).map((v,i)=>({row:i+5,v})).filter(x=>x.v[0]&&/^\d{4}-\d{2}-\d{2}$/.test(x.v[0]));
     dates=[...new Set(rows.map(x=>x.v[0]))].sort();
     if(!curDate||!dates.includes(curDate))curDate=nearest(todayStr());
-    try{const nd=await api('/values/'+encodeURIComponent('ワークアウトメモ!A2:D2000'));
-      notes={};(nd.values||[]).forEach(v=>{if(v[0])notes[v[0]]=v[2]||''});}catch(e){}
+    try{const nd=await api('/values/'+encodeURIComponent('ワークアウトメモ!A2:E2000'));
+      notes={};(nd.values||[]).forEach(v=>{if(v[0])notes[v[0]+'|'+(v[4]||'')]=v[2]||''});}catch(e){}
     status('');render();renderStats();
   }catch(e){status('読み込み失敗: '+e.message)}
 }
@@ -229,16 +235,33 @@ function render(){
     if(!g.memo&&x.v[17])g.memo=x.v[17];
   }
   $('noteCard').classList.add('show');
-  if(document.activeElement!==$('noteText'))$('noteText').value=notes[curDate]||'';
-  $('noteSaved').textContent=notes[curDate]?'保存済みメモを表示中':'';
+  if(document.activeElement!==$('noteText'))$('noteText').value=notes[curDate+'|']||'';
+  $('noteSaved').textContent=notes[curDate+'|']?'保存済みメモを表示中':'';
   const doneN=day.filter(x=>x.v[10]||x.v[9]||/完了|超過/.test(x.v[12]||'')).length;
   $('progress').classList.add('show');
   $('progFill').style.width=(day.length?doneN/day.length*100:0)+'%';
   $('progLbl').textContent=doneN+' / '+day.length+' セット完了'+(doneN===day.length&&day.length?' 🎉 おつかれさま！':'');
-  $('main').innerHTML=groups.map(g=>`<section class="card"><h2><span class="exname" data-ex="${esc(g.ex)}">${esc(g.ex)}</span><span>${esc(g.block)}</span></h2>
+  $('main').innerHTML=groups.map(g=>`<section class="card"><h2><span class="exname" data-ex="${esc(g.ex)}">${esc(g.ex)}</span><span>${esc(g.block)} <button class="notebtn" data-note="${esc(g.ex)}" title="種目メモ">📝</button></span></h2>
     ${prevHint(g.ex)}${g.memo?`<div class="memo">${esc(g.memo)}</div>`:''}
-    ${g.items.map(x=>setHtml(x,g.ex,g.memo)).join('')}</section>`).join('');
+    ${g.items.map(x=>setHtml(x,g.ex,g.memo)).join('')}
+    <div class="exnote" data-exnote="${esc(g.ex)}" ${notes[curDate+'|'+g.ex]?'':'hidden'}>
+      <textarea placeholder="${esc(g.ex)}のメモ（フォーム、痛み、次回への申し送り）">${esc(notes[curDate+'|'+g.ex]||'')}</textarea>
+      <div class="row"><button data-savenote="${esc(g.ex)}">保存</button><span class="saved">${notes[curDate+'|'+g.ex]?'保存済み':''}</span></div>
+    </div></section>`).join('');
   document.querySelectorAll('.exname').forEach(el=>el.onclick=()=>openChart(el.dataset.ex));
+  document.querySelectorAll('[data-note]').forEach(b=>b.onclick=()=>{
+    const area=document.querySelector(`[data-exnote="${CSS.escape(b.dataset.note)}"]`);
+    area.hidden=!area.hidden;if(!area.hidden)area.querySelector('textarea').focus();});
+  document.querySelectorAll('[data-savenote]').forEach(b=>b.onclick=async()=>{
+    const ex=b.dataset.savenote;
+    const area=document.querySelector(`[data-exnote="${CSS.escape(ex)}"]`);
+    const text=area.querySelector('textarea').value;
+    const day=rows.filter(x=>x.v[0]===curDate);
+    try{await api('/values/'+encodeURIComponent('ワークアウトメモ!A:E')+':append?valueInputOption=USER_ENTERED',
+      {method:'POST',body:JSON.stringify({values:[[curDate,day[0]?.v[2]||'',text,new Date().toLocaleString('ja-JP'),ex]]})});
+      notes[curDate+'|'+ex]=text;area.querySelector('.saved').textContent='保存しました ✓';
+    }catch(e){area.querySelector('.saved').textContent='保存失敗: '+e.message}
+  });
   document.querySelectorAll('.set').forEach(el=>{
     el.querySelector('.check').onclick=()=>toggle(el);
     el.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{
@@ -427,7 +450,7 @@ $('saveNote').onclick=async()=>{
   const vals=[curDate,day[0]?.v[2]||'',$('noteText').value,new Date().toLocaleString('ja-JP')];
   try{await api('/values/'+encodeURIComponent('ワークアウトメモ!A:D')+':append?valueInputOption=USER_ENTERED',
     {method:'POST',body:JSON.stringify({values:[vals]})});
-    notes[curDate]=$('noteText').value;$('noteSaved').textContent='保存しました ✓';
+    notes[curDate+'|']=$('noteText').value;$('noteSaved').textContent='保存しました ✓';
   }catch(e){$('noteSaved').textContent='保存失敗: '+e.message}
 };
 initAuth();
