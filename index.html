@@ -60,6 +60,13 @@ dialog p{font-size:13px;color:#555;line-height:1.6}
 #chartDlg .tabs button.sel{background:var(--green);color:#fff;border-color:var(--green)}
 #chart{width:100%;height:260px}
 #chartInfo{font-size:13px;color:var(--mut);min-height:18px}
+#noteCard{max-width:720px;margin:auto;padding:0 12px 4px;display:none}
+#noteCard.show{display:block}
+#noteCard .inner{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 16px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
+#noteCard h3{margin:0 0 8px;font-size:16px}
+#noteText{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:15px;font-family:inherit;background:transparent;color:var(--ink);resize:vertical;min-height:64px}
+#noteCard .row{display:flex;gap:8px;align-items:center;margin-top:8px}
+#noteSaved{font-size:12px;color:var(--mut)}
 #progress{max-width:720px;margin:auto;padding:0 12px 8px;display:none}
 #progress.show{display:block}
 #progress .track{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
@@ -103,6 +110,10 @@ dialog{background:#1e2427;color:var(--ink)}dialog input{background:#14181a;color
 <span id="status"></span>
 </div>
 <div id="stats"></div>
+<div id="noteCard"><div class="inner"><h3>📝 ワークアウトメモ</h3>
+<textarea id="noteText" placeholder="調子、痛み、気づきなど自由に…"></textarea>
+<div class="row"><button class="btn" id="saveNote">メモを保存</button><span id="noteSaved"></span></div>
+</div></div>
 <div id="progress"><div class="track"><div class="fill" id="progFill"></div></div><div class="lbl" id="progLbl"></div></div>
 <div id="timer"><div class="row"><div id="timerTime">1:30</div>
 <button data-sec="60">60秒</button><button data-sec="90">90秒</button><button data-sec="120">2分</button><button data-sec="180">3分</button>
@@ -144,7 +155,7 @@ dialog{background:#1e2427;color:var(--ink)}dialog input{background:#14181a;color
 const DEFAULT_CLIENT='1004232745768-ios0qtkr690s0haomuup2d9la0mv7m0g.apps.googleusercontent.com';
 const DEFAULT_SHEET='1_4uhAUIf43tg_1MrKKLa-YlYC0ROl0rBx-qDGiaTkOE';
 const SCOPE='https://www.googleapis.com/auth/spreadsheets';
-let token=null,tokenClient=null,rows=[],dates=[],curDate=null;
+let token=null,tokenClient=null,rows=[],dates=[],curDate=null,notes={};
 const $=id=>document.getElementById(id);
 const cfg=()=>({clientId:localStorage.getItem('tl_clientId')||DEFAULT_CLIENT,sheetId:localStorage.getItem('tl_sheetId')||DEFAULT_SHEET});
 const status=t=>$('status').textContent=t;
@@ -189,6 +200,8 @@ async function load(){
     rows=(d.values||[]).map((v,i)=>({row:i+5,v})).filter(x=>x.v[0]&&/^\d{4}-\d{2}-\d{2}$/.test(x.v[0]));
     dates=[...new Set(rows.map(x=>x.v[0]))].sort();
     if(!curDate||!dates.includes(curDate))curDate=nearest(todayStr());
+    try{const nd=await api('/values/'+encodeURIComponent('ワークアウトメモ!A2:D2000'));
+      notes={};(nd.values||[]).forEach(v=>{if(v[0])notes[v[0]]=v[2]||''});}catch(e){}
     status('');render();renderStats();
   }catch(e){status('読み込み失敗: '+e.message)}
 }
@@ -215,6 +228,9 @@ function render(){
     const g=groups[groups.length-1];g.items.push(x);
     if(!g.memo&&x.v[17])g.memo=x.v[17];
   }
+  $('noteCard').classList.add('show');
+  if(document.activeElement!==$('noteText'))$('noteText').value=notes[curDate]||'';
+  $('noteSaved').textContent=notes[curDate]?'保存済みメモを表示中':'';
   const doneN=day.filter(x=>x.v[10]||x.v[9]||/完了|超過/.test(x.v[12]||'')).length;
   $('progress').classList.add('show');
   $('progFill').style.width=(day.length?doneN/day.length*100:0)+'%';
@@ -406,6 +422,14 @@ function drawChart(){
   const first=vals[0],last=vals[vals.length-1],best=Math.max(...vals);
   $('chartInfo').textContent=`最新 ${Math.round(last).toLocaleString()}${unit} ／ 最高 ${Math.round(best).toLocaleString()}${unit} ／ 開始時から ${last>=first?'+':''}${Math.round(last-first).toLocaleString()}${unit}（${chartGran==='month'?'月':'週'}単位・${keys.length}ポイント）`;
 }
+$('saveNote').onclick=async()=>{
+  const day=rows.filter(x=>x.v[0]===curDate);
+  const vals=[curDate,day[0]?.v[2]||'',$('noteText').value,new Date().toLocaleString('ja-JP')];
+  try{await api('/values/'+encodeURIComponent('ワークアウトメモ!A:D')+':append?valueInputOption=USER_ENTERED',
+    {method:'POST',body:JSON.stringify({values:[vals]})});
+    notes[curDate]=$('noteText').value;$('noteSaved').textContent='保存しました ✓';
+  }catch(e){$('noteSaved').textContent='保存失敗: '+e.message}
+};
 initAuth();
 const savedTok=localStorage.getItem('tl_token'),savedExp=+localStorage.getItem('tl_token_exp')||0;
 if(savedTok&&savedExp>Date.now()){token=savedTok;$('loginWrap').style.display='none';
